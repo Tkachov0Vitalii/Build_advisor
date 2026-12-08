@@ -13,11 +13,11 @@ internal static class CardTaxonomy
     public static string RarityName(string? value)
     {
         var rarity = (value ?? "").Trim().ToLowerInvariant();
-        if (rarity.Contains("uncommon") || rarity.Contains("необыч")) return "Необычная";
-        if (rarity.Contains("rare") || rarity.Contains("редк")) return "Редкая";
-        if (rarity.Contains("common") || rarity.Contains("обыч")) return "Обычная";
-        if (rarity.Contains("basic") || rarity.Contains("базов")) return "Базовая";
-        if (rarity.Contains("special") || rarity.Contains("особ")) return "Особая";
+        if (rarity.Contains("uncommon") || rarity.Contains("необыч") || rarity.Contains("罕见")) return "Необычная";
+        if (rarity.Contains("rare") || rarity.Contains("редк") || rarity.Contains("稀有")) return "Редкая";
+        if (rarity.Contains("common") || rarity.Contains("обыч") || rarity.Contains("普通")) return "Обычная";
+        if (rarity.Contains("basic") || rarity.Contains("базов") || rarity.Contains("基础")) return "Базовая";
+        if (rarity.Contains("special") || rarity.Contains("особ") || rarity.Contains("特殊")) return "Особая";
         return string.IsNullOrWhiteSpace(rarity) ? "Неизвестная" : value!.Trim();
     }
 
@@ -41,12 +41,13 @@ internal static class CardTaxonomy
 
     // A curse or status the player can actually get rid of.
     public static bool IsRemovableCurse(CardDefinition card) => !IsEternal(card) &&
-        (card.Type.Contains("curse", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("status", StringComparison.OrdinalIgnoreCase));
+        (card.Type.Contains("curse", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("прокл", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("诅咒", StringComparison.Ordinal) ||
+         card.Type.Contains("status", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("статус", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("状态", StringComparison.Ordinal));
 
     public static bool IsStarterStrikeOrDefend(CardDefinition card) => IsStarterCopy(card, "STRIKE") || IsStarterCopy(card, "DEFEND");
 
     public static bool MatchesRarity(CardDefinition card, string filter) =>
-        filter == "Любая редкость" || string.Equals(RarityName(card.Rarity), filter, StringComparison.OrdinalIgnoreCase);
+        filter == "Любая редкость" || (!string.IsNullOrWhiteSpace(filter) && string.Equals(RarityName(card.Rarity), RarityName(filter), StringComparison.OrdinalIgnoreCase));
 }
 
 internal sealed class CardCatalogClient

@@ -28,7 +28,7 @@ internal static class CardSemanticTags
     internal static bool IsNaturallyRepeatable(CardDefinition card)
     {
         var text = (card.Id + " " + card.Description + " " + string.Join(' ', card.Tags)).ToUpperInvariant();
-        return Has(text, "STACKABLE", "PERFECTED_STRIKE", "CLAW", "PRESSURE_POINTS", "SEARING_BLOW", "RAMPAGE", "ЗА КАЖДУЮ КОПИЮ", "ЗА КАЖДЫЙ УДАР") ||
+        return Has(text, "STACKABLE", "PERFECTED_STRIKE", "CLAW", "PRESSURE_POINTS", "SEARING_BLOW", "RAMPAGE", "ЗА КАЖДУЮ КОПИЮ", "ЗА КАЖДЫЙ УДАР", "爪击", "每打出一张", "每有一张") ||
                card.Tags.Any(x => Normalize(x) is "STACKABLE" or "DUPLICATE_OK");
     }
 
@@ -42,14 +42,14 @@ internal static class CardSemanticTags
         {
             if (!tokens.Any(text.Contains)) return;
             result.Add(key);
-            if (Has(text, "GAIN", "APPLY", "ADD", "CHANNEL", "SUMMON", "CREATE", "ПОЛУЧ", "НАКЛАД", "ДОБАВ", "ПРИЗЫВ", "СОЗДА")) result.Add(key + "_PRODUCER");
-            if (Has(text, "FOR EACH", "WHENEVER", "CONSUM", "REMOVE", "ЗА КАЖД", "КОГДА", "ПОТРЕБ", "СНИМА")) result.Add(key + "_CONSUMER");
-            if (Has(text, "DOUBLE", "INCREASE", "MORE", "УДВО", "УВЕЛИЧ", "БОЛЬШЕ")) result.Add(key + "_AMPLIFIER");
+            if (Has(text, "GAIN", "APPLY", "ADD", "CHANNEL", "SUMMON", "CREATE", "ПОЛУЧ", "НАКЛАД", "ДОБАВ", "ПРИЗЫВ", "СОЗДА", "获得", "给予", "生成", "加入", "添加", "召唤")) result.Add(key + "_PRODUCER");
+            if (Has(text, "FOR EACH", "WHENEVER", "CONSUM", "REMOVE", "ЗА КАЖД", "КОГДА", "ПОТРЕБ", "СНИМА", "每当", "每有", "每张", "每层", "被消耗时", "移除")) result.Add(key + "_CONSUMER");
+            if (Has(text, "DOUBLE", "INCREASE", "MORE", "УДВО", "УВЕЛИЧ", "БОЛЬШЕ", "翻倍", "双倍", "增加", "提高", "额外")) result.Add(key + "_AMPLIFIER");
         }
 
-        if (card.Type.Contains("attack", StringComparison.OrdinalIgnoreCase)) result.Add("ATTACK");
-        else if (card.Type.Contains("power", StringComparison.OrdinalIgnoreCase)) result.Add("POWER");
-        else if (card.Type.Contains("skill", StringComparison.OrdinalIgnoreCase)) result.Add("SKILL");
+        if (card.Type.Contains("attack", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("攻击", StringComparison.Ordinal)) result.Add("ATTACK");
+        else if (card.Type.Contains("power", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("能力", StringComparison.Ordinal)) result.Add("POWER");
+        else if (card.Type.Contains("skill", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("技能", StringComparison.Ordinal)) result.Add("SKILL");
         if (card.Block > 0) result.Add("BLOCK");
         if (card.Draw > 0) result.Add("DRAW");
         if (card.Energy > 0) result.Add("ENERGY_PRODUCER");
@@ -57,38 +57,38 @@ internal static class CardSemanticTags
         if (card.Cost >= 3) result.Add("HEAVY");
         if (CardTaxonomy.RarityName(card.Rarity) == "Редкая") result.Add("RARE");
 
-        Mechanic("POISON", "POISON", "ЯД", "ОТРАВ");
-        Mechanic("SHIV", "SHIV", "ЗАТОЧК", "КЛИНОК");
-        Mechanic("DISCARD", "DISCARD", "СБРОС", "СБРАСЫВ");
-        Mechanic("CUNNING", "CUNNING", "ХИТРОСТ", "УЛОВК");
-        Mechanic("EXHAUST", "EXHAUST", "ИСТОЩ", "РАСХОД");
-        Mechanic("VULNERABLE", "VULNERABLE", "УЯЗВИМОСТ");
-        Mechanic("WEAK", "WEAK", "СЛАБОСТ");
-        Mechanic("DOOM", "DOOM", "ГИБЕЛ", "ПОГИБ");
-        Mechanic("SOUL", "SOUL", "ДУШ");
-        Mechanic("STAR", "STAR", "ЗВЕЗД", "ЗВЁЗД");
-        Mechanic("FORGE", "FORGE", "КОВК", "КУЗН");
+        Mechanic("POISON", "POISON", "ЯД", "ОТРАВ", "中毒");
+        Mechanic("SHIV", "SHIV", "ЗАТОЧК", "КЛИНОК", "小刀");
+        Mechanic("DISCARD", "DISCARD", "СБРОС", "СБРАСЫВ", "丢弃", "弃牌");
+        Mechanic("CUNNING", "CUNNING", "ХИТРОСТ", "УЛОВК", "奇巧");
+        Mechanic("EXHAUST", "EXHAUST", "ИСТОЩ", "РАСХОД", "消耗");
+        Mechanic("VULNERABLE", "VULNERABLE", "УЯЗВИМОСТ", "易伤");
+        Mechanic("WEAK", "WEAK", "СЛАБОСТ", "虚弱");
+        Mechanic("DOOM", "DOOM", "ГИБЕЛ", "ПОГИБ", "灾厄");
+        Mechanic("SOUL", "SOUL", "ДУШ", "灵魂");
+        Mechanic("STAR", "STAR", "ЗВЕЗД", "ЗВЁЗД", "[STAR:", "辉星");
+        Mechanic("FORGE", "FORGE", "КОВК", "КУЗН", "铸造");
         if (RegentColorlessArchetype.IsMatch(card)) result.Add("COLORLESS_CREATION");
         if (RegentColorlessArchetype.IsGenerator(card)) { result.Add("CARD_GEN"); result.Add("COLORLESS_GENERATOR"); }
         if (RegentColorlessArchetype.IsPayoff(card)) { result.Add("CARD_GEN_PAYOFF"); result.Add("COLORLESS_PAYOFF"); }
         if (RegentColorlessArchetype.IsSupport(card)) result.Add("COLORLESS_CONTROL");
-        Mechanic("MINION", "MINION", "SKELETON", "ПРИЗЫВ", "СКЕЛЕТ");
-        Mechanic("ORB", "ORB", "СФЕР");
+        Mechanic("MINION", "MINION", "SKELETON", "ПРИЗЫВ", "СКЕЛЕТ", "召唤");
+        Mechanic("ORB", "ORB", "СФЕР", "充能球");
         Mechanic("VOLATILE", "VOLATILE", "НЕСТАБИЛ", "ЛЕТУЧ");
-        Add("LIGHTNING", "LIGHTNING", "МОЛНИ"); Add("FROST", "FROST", "МОРОЗ", "ХОЛОД");
-        Add("DARK", "DARK_ORB", "ТЬМА", "ТЕМН"); Add("PLASMA", "PLASMA", "ПЛАЗМ"); Add("GLASS", "GLASS_ORB", "СТЕКЛ");
-        Mechanic("STRENGTH", "STRENGTH", "СИЛА"); Mechanic("DEXTERITY", "DEXTERITY", "ЛОВКОСТ"); Add("FOCUS", "FOCUS", "ФОКУС");
-        Add("HP_LOSS", "HP_LOSS", "LOSE HP", "ПОТЕРЯЙТЕ", "ТЕРЯЕТЕ ОЗ"); Add("STATUS", "STATUS", "СТАТУС");
-        Add("RETAIN", "RETAIN", "СОХРАН", "УДЕРЖ"); Add("ETHEREAL", "ETHEREAL", "БЕСПЛОТ");
-        Add("RANDOM", "RANDOM", "СЛУЧАЙН"); Add("REPLAY", "REPLAY", "AGAIN", "ПОВТОР"); Add("RETURN", "RETURN", "ВОЗВРАТ");
-        Add("INNATE", "INNATE", "ВРОЖД", "СТАРТОВ"); Add("X_COST", "X_COST", "X МАН", "X ЭНЕРГ");
-        Add("AOE", "ALL ENEM", "ВСЕМ ВРАГ", "ВСЕХ ВРАГ", "AOE"); Add("DEBUFF", "DEBUFF", "ДЕБАФ");
-        Add("FRAIL", "FRAIL", "ХРУПКОСТ"); Add("THORNS", "THORNS", "ОСТИ"); Add("HEAL", "HEAL", "ИСЦЕЛ", "ВОССТАНОВ");
-        Add("CARD_GENERATION", "CREATE CARD", "ADD A CARD", "СОЗДАЙТЕ КАРТ", "ДОБАВЛЯЕТ КАРТ");
-        Add("PILE_SEARCH", "SEARCH", "DRAW PILE", "НАЙДИТЕ", "СТОПКИ ДОБОРА");
-        Add("MULTI_HIT", "TIMES", "РАЗА", "РАЗ ПО"); Add("SCALING", "EACH TURN", "PERMANENT", "КАЖДЫЙ ХОД", "НАВСЕГДА");
+        Add("LIGHTNING", "LIGHTNING", "МОЛНИ", "闪电"); Add("FROST", "FROST", "МОРОЗ", "ХОЛОД", "冰霜");
+        Add("DARK", "DARK_ORB", "ТЬМА", "ТЕМН", "黑暗"); Add("PLASMA", "PLASMA", "ПЛАЗМ", "等离子"); Add("GLASS", "GLASS_ORB", "СТЕКЛ");
+        Mechanic("STRENGTH", "STRENGTH", "СИЛА", "力量"); Mechanic("DEXTERITY", "DEXTERITY", "ЛОВКОСТ", "敏捷"); Add("FOCUS", "FOCUS", "ФОКУС", "集中");
+        Add("HP_LOSS", "HP_LOSS", "LOSE HP", "ПОТЕРЯЙТЕ", "ТЕРЯЕТЕ ОЗ", "失去生命"); Add("STATUS", "STATUS", "СТАТУС", "状态");
+        Add("RETAIN", "RETAIN", "СОХРАН", "УДЕРЖ", "保留"); Add("ETHEREAL", "ETHEREAL", "БЕСПЛОТ", "虚无");
+        Add("RANDOM", "RANDOM", "СЛУЧАЙН", "随机"); Add("REPLAY", "REPLAY", "AGAIN", "ПОВТОР", "再次"); Add("RETURN", "RETURN", "ВОЗВРАТ", "放回", "返回");
+        Add("INNATE", "INNATE", "ВРОЖД", "СТАРТОВ", "固有"); Add("X_COST", "X_COST", "X МАН", "X ЭНЕРГ", "X费");
+        Add("AOE", "ALL ENEM", "ВСЕМ ВРАГ", "ВСЕХ ВРАГ", "AOE", "所有敌人"); Add("DEBUFF", "DEBUFF", "ДЕБАФ", "负面效果");
+        Add("FRAIL", "FRAIL", "ХРУПКОСТ", "脆弱"); Add("THORNS", "THORNS", "ОСТИ", "荆棘"); Add("HEAL", "HEAL", "ИСЦЕЛ", "ВОССТАНОВ", "回复", "治疗");
+        Add("CARD_GENERATION", "CREATE CARD", "ADD A CARD", "СОЗДАЙТЕ КАРТ", "ДОБАВЛЯЕТ КАРТ", "将1张", "将一张", "添加");
+        Add("PILE_SEARCH", "SEARCH", "DRAW PILE", "НАЙДИТЕ", "СТОПКИ ДОБОРА", "抽牌堆中选择");
+        Add("MULTI_HIT", "TIMES", "РАЗА", "РАЗ ПО", "次。"); Add("SCALING", "EACH TURN", "PERMANENT", "КАЖДЫЙ ХОД", "НАВСЕГДА", "回合开始时", "本场战斗");
         Add("FINISHER", "FINISHER", "BODY_SLAM", "ALL_FOR_ONE", "FIEND_FIRE", "MEMENTO_MORI", "ФИНИШЕР");
-        Add("LORDS_BLADE", "LORDS_BLADE", "КЛИНОК ЛОРДА"); Add("STRIKE", "STRIKE", "УДАР");
+        Add("LORDS_BLADE", "LORDS_BLADE", "КЛИНОК ЛОРДА", "君王之剑"); Add("STRIKE", "STRIKE", "УДАР", "打击");
 
         foreach (var raw in card.Tags)
         {

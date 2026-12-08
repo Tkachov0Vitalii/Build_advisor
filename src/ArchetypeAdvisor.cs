@@ -140,20 +140,22 @@ internal sealed class ArchetypeCatalogClient
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static string? json;
+    private static string? jsonLanguage;
 
     public static IReadOnlyList<ArchetypeCluster> TryGetCached(string character)
     {
-        try { return json is null ? [] : ArchetypeAdvisor.ParseCatalog(json, character); } catch { return []; }
+        try { return json is null || !string.Equals(jsonLanguage, ModLocalization.ApiLanguage, StringComparison.OrdinalIgnoreCase) ? [] : ArchetypeAdvisor.ParseCatalog(json, character); } catch { return []; }
     }
 
     public async Task<IReadOnlyList<ArchetypeCluster>> GetAsync(string character, CancellationToken token = default)
     {
-        if (json is not null) return TryGetCached(character);
+        var language = ModLocalization.ApiLanguage;
+        if (json is not null && string.Equals(jsonLanguage, language, StringComparison.OrdinalIgnoreCase)) return TryGetCached(character);
         await Gate.WaitAsync(token);
         try
         {
-            if (json is not null) return TryGetCached(character);
-            var language = ModLocalization.ApiLanguage;
+            language = ModLocalization.ApiLanguage;
+            if (json is not null && string.Equals(jsonLanguage, language, StringComparison.OrdinalIgnoreCase)) return TryGetCached(character);
             var disk = ModPaths.UserData($"archetypes-{language}-v1.json");
             string? text = null;
             if (File.Exists(disk) && (NetworkSettings.Offline || DateTime.UtcNow - File.GetLastWriteTimeUtc(disk) < TimeSpan.FromHours(24)))
@@ -168,6 +170,7 @@ internal sealed class ArchetypeCatalogClient
                 File.Move(disk + ".tmp", disk, true);
             }
             json = text;
+            jsonLanguage = language;
             return TryGetCached(character);
         }
         finally { Gate.Release(); }

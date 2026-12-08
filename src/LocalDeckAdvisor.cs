@@ -165,29 +165,32 @@ internal static class LocalDeckAdvisor
     {
         var x = text.ToUpperInvariant();
         // The three Ancient artefacts are an explicit strategic choice, not a generic event.
-        // These names are checked in Russian and canonical English so the advice survives locale changes.
-        if (x.Contains("ENERGY_ICON", StringComparison.Ordinal) || HasWord(x, "ПРИЗМАТИЧЕСКИЙ САМОЦВЕТ", "PRISMATIC GEM", "ЭНЕРГ"))
+        // These names are checked in Russian, canonical English, and Simplified Chinese so the advice survives locale changes.
+        if (x.Contains("ENERGY_ICON", StringComparison.Ordinal) || x.Contains("[ENERGY:", StringComparison.Ordinal) || HasWord(x, "ПРИЗМАТИЧЕСКИЙ САМОЦВЕТ", "PRISMATIC GEM", "ЭНЕРГ", "棱彩宝石", "能量"))
         {
             var expensive = c is not null && c.AverageCost >= 1.5m;
             return expensive
                 ? "ВЫСОКИЙ ПРИОРИТЕТ: дополнительная энергия разгружает дорогую колоду; карты других цветов — осознанный риск"
                 : "средний приоритет: энергия сильна, но карты других цветов могут размыть уже выбранный архетип";
         }
-        if (HasWord(x, "ОБЛОМОК ПЛОТИНЫ", "DAM", "REWARD", "НАГРАДН"))
+        if (HasWord(x, "ОБЛОМОК ПЛОТИНЫ", "DAM", "REWARD", "НАГРАДН", "浮木", "重掷", "奖励"))
             return "ситуативно: повторный выбор награды полезен, когда колода уже ищет конкретные карты; не закрывает дефицит немедленно";
-        if (HasWord(x, "ДРЕВНИЙ ЗУБ", "ANCIENT TOOTH", "ВМЯТИН", "ПРОЛОМ"))
+        if (HasWord(x, "ДРЕВНИЙ ЗУБ", "ANCIENT TOOTH", "ВМЯТИН", "ПРОЛОМ", "古老牙齿", "痛击", "破击"))
             return "рекомендуется, если улучшение «Вмятина → Пролом» даёт повторное наложение Уязвимости; особенно ценно при уже собранном направлении Уязвимости";
-        if (HasWord(x, "РЕЛИК", "RELIC")) return "ценность зависит от синергии и возможной цены";
-        if (HasWord(x, "ПРОКЛЯТ", "CURSE")) return "берите только если награда окупает проклятие и есть способ удалить его";
-        if (HasWord(x, "ЗОЛОТ", "GOLD")) return c is not null && c.Gold < 100 ? "золото особенно ценно перед ближайшим магазином" : "сравните с потерей HP и альтернативной наградой";
-        if (HasWord(x, "HP", "ЗДОРОВ", "HEAL", "ИСЦЕЛ")) return c is not null && c.Hp * 3 < c.MaxHp ? "низкий HP: избегайте риска без сильной компенсации" : "сравните с ближайшей элитой";
+        if (HasWord(x, "РЕЛИК", "RELIC", "遗物")) return "ценность зависит от синергии и возможной цены";
+        if (HasWord(x, "ПРОКЛЯТ", "CURSE", "诅咒")) return "берите только если награда окупает проклятие и есть способ удалить его";
+        if (HasWord(x, "ЗОЛОТ", "GOLD", "金币")) return c is not null && c.Gold < 100 ? "золото особенно ценно перед ближайшим магазином" : "сравните с потерей HP и альтернативной наградой";
+        if (HasWord(x, "HP", "ЗДОРОВ", "HEAL", "ИСЦЕЛ", "生命", "回复", "治疗", "恢复")) return c is not null && c.Hp * 3 < c.MaxHp ? "низкий HP: избегайте риска без сильной компенсации" : "сравните с ближайшей элитой";
         return "оцените немедленную цену и то, закрывает ли награда текущую потребность";
     }
     // Event option text is matched by words, not substrings: "DAM" used to fire on every
     // "DAMAGE" and "ПОЛУЧИТ" on every "получите". Cyrillic tokens are stems and match a word
-    // prefix (ПРОКЛЯТ → проклятие); Latin tokens must be whole words with an optional plural S.
+    // prefix (ПРОКЛЯТ → проклятие); Latin tokens must be whole words with an optional plural S;
+    // CJK tokens match directly since Chinese text has no word spaces.
     private static bool HasWord(string value, params string[] tokens) => tokens.Any(token =>
     {
+        if (token.Any(ch => ch is >= '\u4E00' and <= '\u9FFF'))
+            return value.Contains(token, StringComparison.Ordinal);
         var cyrillic = token.Any(ch => ch is >= 'А' and <= 'я' or 'Ё' or 'ё');
         var pattern = @"(?<![\p{L}\p{N}_])" + System.Text.RegularExpressions.Regex.Escape(token) + (cyrillic ? "" : @"S?(?![\p{L}\p{N}_])");
         return System.Text.RegularExpressions.Regex.IsMatch(value, pattern, System.Text.RegularExpressions.RegexOptions.CultureInvariant);

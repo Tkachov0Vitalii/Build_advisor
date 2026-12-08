@@ -20,6 +20,24 @@ internal static class AdvisorTheme
     internal static Color Cream => Style.SealInk;
     internal static Color Rule => Style.Rule;
 
+    internal static readonly string[] CjkFallbackFontNames =
+    [
+        "Microsoft YaHei",
+        "Microsoft YaHei UI",
+        "PingFang SC",
+        "Noto Sans CJK SC",
+        "Noto Serif CJK SC",
+        "Source Han Sans SC",
+        "Source Han Serif SC",
+        "WenQuanYi Micro Hei",
+        "Hiragino Sans GB",
+        "STHeiti",
+        "SimHei",
+        "SimSun"
+    ];
+
+    private static readonly Lazy<Font?> RegularCjkFallback = new(() => CreateCjkFallback(400));
+    private static readonly Lazy<Font?> BoldCjkFallback = new(() => CreateCjkFallback(700));
     private static readonly Lazy<Font?> BodyFont = new(() => Load("PTSerif-Regular.ttf"));
     private static readonly Lazy<Font?> BoldFont = new(() => Load("PTSerif-Bold.ttf"));
     private static readonly Lazy<Font?> HeadingFont = new(() => Load("Forum-Regular.ttf"));
@@ -30,6 +48,7 @@ internal static class AdvisorTheme
         // Variable font: the bold instance for the seal.
         var bold = new FontVariation { BaseFont = cinzel };
         bold.VariationOpentype = new Godot.Collections.Dictionary { { TextServerManager.GetPrimaryInterface().NameToTag("wght"), 800 } };
+        if (BoldCjkFallback.Value is { } fallback) bold.Fallbacks = new Godot.Collections.Array<Font> { fallback };
         return bold;
     });
 
@@ -37,6 +56,23 @@ internal static class AdvisorTheme
     internal static Font? Bold => BoldFont.Value ?? BodyFont.Value;
     internal static Font? Heading => HeadingFont.Value ?? BodyFont.Value;
     internal static Font? Monogram => MonogramFont.Value ?? BoldFont.Value;
+
+    internal static int FallbackWeightFor(string fontFileName) =>
+        fontFileName.Contains("Bold", StringComparison.OrdinalIgnoreCase) ? 700 : 400;
+
+    private static Font? CreateCjkFallback(int weight)
+    {
+        try
+        {
+            return new SystemFont
+            {
+                FontNames = CjkFallbackFontNames,
+                FontWeight = weight,
+                AllowSystemFallback = true
+            };
+        }
+        catch { return null; }
+    }
 
     private static Font? Load(string name)
     {
@@ -47,7 +83,13 @@ internal static class AdvisorTheme
             var path = Path.Combine(folder, "fonts", name);
             if (!File.Exists(path)) return null;
             var font = new FontFile();
-            return font.LoadDynamicFont(path) == Error.Ok ? font : null;
+            if (font.LoadDynamicFont(path) != Error.Ok) return null;
+            font.AllowSystemFallback = true;
+            // Attach an explicit cross-platform SystemFont CJK fallback chain so Latin/Cyrillic
+            // keep PT Serif / Forum / Cinzel while Hanzi glyphs render without missing-glyph boxes.
+            var fallback = (FallbackWeightFor(name) >= 700 ? BoldCjkFallback : RegularCjkFallback).Value;
+            if (fallback is not null) font.Fallbacks = new Godot.Collections.Array<Font> { fallback };
+            return font;
         }
         catch { return null; }
     }

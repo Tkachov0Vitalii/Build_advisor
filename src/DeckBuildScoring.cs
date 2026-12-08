@@ -32,7 +32,7 @@ internal static class RegentColorlessArchetype
     {
         if (Generators.Contains(Key(card))) return true;
         var text = (card.Id + " " + card.Description).ToUpperInvariant();
-        return Has(text, "RANDOM COLORLESS", "БЕСЦВЕТН") && Has(text, "ADD", "CREATE", "ДОБАВ", "СОЗДА");
+        return Has(text, "RANDOM COLORLESS", "БЕСЦВЕТН", "随机无色") && Has(text, "ADD", "CREATE", "ДОБАВ", "СОЗДА", "加入", "添加", "生成");
     }
     public static bool IsSupport(CardDefinition card) => Supports.Contains(Key(card));
     public static bool IsMatch(CardDefinition card) => IsPayoff(card) || IsGenerator(card) || IsSupport(card);
@@ -462,9 +462,9 @@ internal static class DeckBuildScoring
             {
                 if (!MatchesArchetype(text, card, candidate)) continue;
                 var value = 2;
-                if (card.Type.Contains("power", StringComparison.OrdinalIgnoreCase)) value += 2;
+                if (card.Type.Contains("power", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("能力", StringComparison.Ordinal)) value += 2;
                 value += CardTaxonomy.RarityName(card.Rarity) switch { "Редкая" => 2, "Необычная" => 1, _ => 0 };
-                if (Has(text, "FOR EACH", "WHENEVER", "DOUBLE", "INCREASE", "ЗА КАЖД", "КОГДА", "УДВО", "УВЕЛИЧ")) value += 2;
+                if (Has(text, "FOR EACH", "WHENEVER", "DOUBLE", "INCREASE", "ЗА КАЖД", "КОГДА", "УДВО", "УВЕЛИЧ", "每有", "每当", "每张", "每层", "翻倍", "双倍", "增加", "提高")) value += 2;
                 scores[candidate] += value;
             }
         }
@@ -506,35 +506,49 @@ internal static class DeckBuildScoring
 
     private static bool MatchesArchetypeText(string text, CardDefinition card, string archetype) => archetype switch
     {
-        "Сила" => Has(text, "STRENGTH", "СИЛА", "]СИЛ", " СИЛЫ", " СИЛУ"),
-        "Истощение" => Has(text, "EXHAUST", "ИСТОЩ", "СЖИГА", "СЖЕЧ", "СОЖЖ", "ПЕПЛ"),
-        "Блок" => card.Block > 0 || Has(text, "BLOCK", "БЛОК"),
-        "Саморанение" => Has(text, "BLOOD", "HP_LOSS", "HPLOSS", "LOSE ", "ПОТЕРЯЙТЕ", "ТЕРЯЕТЕ"),
-        "Уязвимость" => Has(text, "VULNERABLE", "УЯЗВИМОСТ", "BASH", "UPPER_CUT", "TRIP"),
-        "Яд" => Has(text, "POISON", "ЯД"),
-        "Заточки" => Has(text, "SHIV", "ЗАТОЧК", "BLADE_DANCE", "ACCURACY"),
-        "Сброс" => Has(text, "DISCARD", "СБРОС", "СБРАСЫВ", "DAGGER_THROW", "REFLEX", "TACTICIAN"),
-        "Молнии" => Has(text, "LIGHTNING", "МОЛНИ"),
-        "Мороз" => Has(text, "FROST", "МОРОЗ", "ЛЬДА", "ЛЁД", "ЛЬДОМ"),
-        "Фокус" => Has(text, "FOCUS", "ФОКУС"),
-        "Нулевая стоимость" => card.Cost == 0 || Has(text, "ZERO", "0 COST", "БЕСПЛАТ", "ALL_FOR_ONE", "SCRAPE"),
-        "Звёзды" => Has(text, "[STAR:", "STARS", "STARCOST", " STAR ", "ЗВЁЗД", "ЗВЕЗД"),
-        "Кузня" => Has(text, "FORGE", "КУЗН", "SMITH", "ЗАКАЛ"),
+        "Сила" => Has(text, "STRENGTH", "СИЛА", "]СИЛ", " СИЛЫ", " СИЛУ", "力量"),
+        "Истощение" => Has(text, "EXHAUST", "ИСТОЩ", "СЖИГА", "СЖЕЧ", "СОЖЖ", "ПЕПЛ", "消耗"),
+        "Блок" => card.Block > 0 || Has(text, "BLOCK", "БЛОК", "格挡"),
+        "Саморанение" => Has(text, "BLOOD", "HP_LOSS", "HPLOSS", "LOSE ", "ПОТЕРЯЙТЕ", "ТЕРЯЕТЕ") || MatchesChineseHpLoss(text),
+        "Уязвимость" => Has(text, "VULNERABLE", "УЯЗВИМОСТ", "BASH", "UPPER_CUT", "TRIP", "易伤"),
+        "Яд" => Has(text, "POISON", "ЯД", "中毒"),
+        "Заточки" => Has(text, "SHIV", "ЗАТОЧК", "BLADE_DANCE", "ACCURACY", "小刀"),
+        "Сброс" => Has(text, "DISCARD", "СБРОС", "СБРАСЫВ", "DAGGER_THROW", "REFLEX", "TACTICIAN", "丢弃", "弃牌"),
+        "Молнии" => Has(text, "LIGHTNING", "МОЛНИ", "闪电"),
+        "Мороз" => Has(text, "FROST", "МОРОЗ", "ЛЬДА", "ЛЁД", "ЛЬДОМ", "冰霜"),
+        "Фокус" => Has(text, "FOCUS", "ФОКУС", "集中"),
+        "Нулевая стоимость" => card.Cost == 0 || Has(text, "ZERO", "0 COST", "0[ENERGY:", "0费", "耗能变为0", "免费", "БЕСПЛАТ", "ALL_FOR_ONE", "SCRAPE"),
+        "Звёзды" => Has(text, "[STAR:", "STARS", "STARCOST", " STAR ", "ЗВЁЗД", "ЗВЕЗД", "辉星"),
+        "Кузня" => Has(text, "FORGE", "КУЗН", "SMITH", "ЗАКАЛ", "铸造"),
         "Бесцветные карты" => RegentColorlessArchetype.IsMatch(card),
-        "Души" => Has(text, "SOUL", "ДУШ"),
-        "Гибель" => Has(text, "DOOM", "ГИБЕЛ", "ПОГИБ", "ЗЛОЙ РОК", "ЗЛОГО РОК"),
-        "Призыв" => Has(text, "SUMMON", "ПРИЗЫВ", "ПРИЗЫВА"),
+        "Души" => Has(text, "SOUL", "ДУШ", "灵魂"),
+        "Гибель" => Has(text, "DOOM", "ГИБЕЛ", "ПОГИБ", "ЗЛОЙ РОК", "ЗЛОГО РОК", "灾厄"),
+        "Призыв" => Has(text, "SUMMON", "ПРИЗЫВ", "ПРИЗЫВА", "召唤"),
         _ => false
     };
+
+    private static bool MatchesChineseHpLoss(string text)
+    {
+        if (Has(text, "失去生命", "失去过生命") && !Has(text, "敌人失去生命")) return true;
+        var index = 0;
+        while ((index = text.IndexOf("失去", index, StringComparison.Ordinal)) >= 0)
+        {
+            var precededByEnemy = index >= 2 && text.AsSpan(index - 2, 2).SequenceEqual("敌人");
+            var window = text.Substring(index, Math.Min(8, text.Length - index));
+            if (!precededByEnemy && window.Contains("生命", StringComparison.Ordinal)) return true;
+            index += 2;
+        }
+        return false;
+    }
 
     private static string Role(CardDefinition card)
     {
         var roles = new List<string>();
-        if (card.Type.Contains("attack", StringComparison.OrdinalIgnoreCase)) roles.Add("атака");
+        if (card.Type.Contains("attack", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("攻击", StringComparison.Ordinal)) roles.Add("атака");
         if (card.Block > 0) roles.Add("защита");
         if (card.Draw > 0) roles.Add("добор");
         if (card.Energy > 0) roles.Add("энергия");
-        if (card.Type.Contains("power", StringComparison.OrdinalIgnoreCase)) roles.Add("талант");
+        if (card.Type.Contains("power", StringComparison.OrdinalIgnoreCase) || card.Type.Contains("能力", StringComparison.Ordinal)) roles.Add("талант");
         return roles.Count == 0 ? "навык" : string.Join("+ ", roles);
     }
     private static bool IsEnergyRelic(string id) => RelicKnowledge.GivesEnergy(id);

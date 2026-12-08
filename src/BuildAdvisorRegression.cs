@@ -17,9 +17,15 @@ internal static class BuildAdvisorRegression
         {
             RarityFormatsAreStable();
             LocalizationIsBilingual();
+            LanguageSelectionAndTrilingualFallbacks();
             EnglishAdviceHasNoRussianFragments();
+            ChineseDictionaryAndWordBoundariesAreValid();
+            ChineseAdviceHasNoRussianFragments();
+            ChineseThemeAndHeightEstimation();
+            ChineseCatalogMatchesArchetypes();
             EventAdviceIsBilingual();
             EnglishTagReferenceIsComplete();
+            ChineseTagReferenceIsComplete();
             SemanticTagContractIsComplete();
             ExplainabilityAndConfidenceAreStable();
             UserFacingFormulaIsSimpleAndExact();
@@ -1737,7 +1743,410 @@ internal static class BuildAdvisorRegression
         if (HasCyrillic(english)) throw new InvalidOperationException("Relic synergy text is not translated: " + english);
     }
 
+    private static void LanguageSelectionAndTrilingualFallbacks()
+    {
+        // Positive: game language takes precedence over UI culture; unsupported/missing game language falls back to UI culture, then English.
+        if (ModLocalization.DetectLanguage("zhs", "en-US") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage("zht", "ru-RU") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage("zh", "en-US") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage("rus", "zh-CN") != AdvisorLanguage.Russian ||
+            ModLocalization.DetectLanguage("ru", "zh-CN") != AdvisorLanguage.Russian ||
+            ModLocalization.DetectLanguage("eng", "zh-CN") != AdvisorLanguage.English ||
+            ModLocalization.DetectLanguage("en", "zh-CN") != AdvisorLanguage.English ||
+            ModLocalization.DetectLanguage("fra", "zh-CN") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage(null, "zh-Hans") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage("", "ru-RU") != AdvisorLanguage.Russian ||
+            ModLocalization.DetectLanguage("jpn", "ja-JP") != AdvisorLanguage.English ||
+            ModLocalization.DetectLanguage(null, null) != AdvisorLanguage.English)
+            throw new InvalidOperationException("Auto language detection priority or fallback is wrong.");
+
+        // Positive: valid settings.json values override auto-detection, "auto" delegates to DetectLanguage, and SettingsCode matches expected values.
+        if (ModLocalization.ResolveLanguage("{\"Language\":\"auto\"}", "zhs", "en-US") != AdvisorLanguage.Chinese ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"auto\"}", "rus", "zh-CN") != AdvisorLanguage.Russian ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"auto\"}", null, "en-US") != AdvisorLanguage.English ||
+            ModLocalization.ResolveLanguageSetting("{\"Language\":\"auto\"}") != AdvisorLanguageSetting.Auto ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"zh\"}", "eng", "en-US") != AdvisorLanguage.Chinese ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"zh-cn\"}", "rus", "ru-RU") != AdvisorLanguage.Chinese ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"en\"}", "rus", "ru-RU") != AdvisorLanguage.English ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"ru\"}", "zhs", "zh-CN") != AdvisorLanguage.Russian ||
+            ModLocalization.SettingsCode(AdvisorLanguageSetting.Auto) != "auto" ||
+            ModLocalization.SettingsCode(AdvisorLanguageSetting.Russian) != "ru" ||
+            ModLocalization.SettingsCode(AdvisorLanguageSetting.English) != "en" ||
+            ModLocalization.SettingsCode(AdvisorLanguageSetting.Chinese) != "zh" ||
+            ModLocalization.SettingsCode(AdvisorLanguage.Russian) != "ru" ||
+            ModLocalization.SettingsCode(AdvisorLanguage.English) != "en" ||
+            ModLocalization.SettingsCode(AdvisorLanguage.Chinese) != "zh")
+            throw new InvalidOperationException("Language settings JSON resolution or serialization code is wrong.");
+
+        // Negative: invalid, empty, or malformed settings.json falls back cleanly to Auto + DetectLanguage.
+        foreach (var badJson in new string?[] { null, "", "   ", "{}", "{\"Language\":\"\"}", "{\"Language\":\"fr\"}", "{invalid" })
+        {
+            if (ModLocalization.TryParseSettingsJson(badJson, out _))
+                throw new InvalidOperationException("Invalid settings JSON must not parse as a valid language: " + badJson);
+            if (ModLocalization.ResolveLanguageSetting(badJson) != AdvisorLanguageSetting.Auto ||
+                ModLocalization.ResolveLanguage(badJson, null, "zh-CN") != AdvisorLanguage.Chinese ||
+                ModLocalization.ResolveLanguage(badJson, null, "fr-FR") != AdvisorLanguage.English)
+                throw new InvalidOperationException("Invalid settings JSON fallback failed for: " + badJson);
+        }
+
+        // Positive + negative: UI chooser index round-trips Auto + all three languages and defaults unknown indices to Auto.
+        if (BuildAdvisor.UI.AdviceOverlay.LanguageChooserIndex(AdvisorLanguageSetting.Auto) != 0 ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageChooserIndex(AdvisorLanguageSetting.Russian) != 1 ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageChooserIndex(AdvisorLanguageSetting.English) != 2 ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageChooserIndex(AdvisorLanguageSetting.Chinese) != 3 ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(0) != AdvisorLanguageSetting.Auto ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(1) != AdvisorLanguageSetting.Russian ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(2) != AdvisorLanguageSetting.English ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(3) != AdvisorLanguageSetting.Chinese ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(-1) != AdvisorLanguageSetting.Auto ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(99) != AdvisorLanguageSetting.Auto ||
+            BuildAdvisor.UI.AdviceOverlay.AutoLanguageItemText(AdvisorLanguage.Russian) != "Авто (Русский)" ||
+            BuildAdvisor.UI.AdviceOverlay.AutoLanguageItemText(AdvisorLanguage.English) != "Auto (English)" ||
+            BuildAdvisor.UI.AdviceOverlay.AutoLanguageItemText(AdvisorLanguage.Chinese) != "自动 (简体中文)")
+            throw new InvalidOperationException("Language chooser index mapping or Auto label is wrong.");
+
+        // Positive: Chinese mode uses ApiLanguage="zhs" and translates mapped entries without leaving Cyrillic.
+        var chineseSample = ModLocalization.Translate("Оценка вариантов · Архетип: Мороз · смешанный билд", AdvisorLanguage.Chinese);
+        if (HasAnyCyrillic(chineseSample) || !chineseSample.Contains("选项评分", StringComparison.Ordinal) ||
+            !chineseSample.Contains("冰霜", StringComparison.Ordinal) || !chineseSample.Contains("混合构筑", StringComparison.Ordinal))
+            throw new InvalidOperationException("Chinese sample translation failed: " + chineseSample);
+
+        // Positive: initial setting in regression starts at Auto, and switching modes updates Setting, Current, ApiLanguage, ActionLabel, and PickCoach fallback.
+        var previousSetting = ModLocalization.Setting;
+        try
+        {
+            if (previousSetting != AdvisorLanguageSetting.Auto)
+                throw new InvalidOperationException("Initial regression language setting should be Auto.");
+
+            ModLocalization.Set(AdvisorLanguage.Russian);
+            if (ModLocalization.Setting != AdvisorLanguageSetting.Russian ||
+                ModLocalization.ApiLanguage != "rus" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Remove) != "УДАЛ." ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Upgrade) != "УЛУЧШ." ||
+                PickCoachClient.FallbackArchetypeName() != "смешанный билд")
+                throw new InvalidOperationException("Russian trilingual dispatch failed.");
+
+            ModLocalization.Set(AdvisorLanguage.English);
+            if (ModLocalization.Setting != AdvisorLanguageSetting.English ||
+                ModLocalization.ApiLanguage != "eng" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Remove) != "REMOVE" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Transform) != "CHANGE" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Upgrade) != "UPGRADE" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Enchant) != "ENCHANT" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Generic) != "SELECT" ||
+                PickCoachClient.FallbackArchetypeName() != "mixed build")
+                throw new InvalidOperationException("English trilingual dispatch failed.");
+
+            ModLocalization.Set(AdvisorLanguage.Chinese);
+            if (ModLocalization.Setting != AdvisorLanguageSetting.Chinese ||
+                ModLocalization.ApiLanguage != "zhs" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Remove) != "移除" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Transform) != "变化" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Upgrade) != "升级" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Enchant) != "附魔" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Generic) != "选择" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Gain) != "" ||
+                PickCoachClient.FallbackArchetypeName() != "混合构筑")
+                throw new InvalidOperationException("Chinese trilingual dispatch failed.");
+
+            ModLocalization.Set(AdvisorLanguageSetting.Auto);
+            if (ModLocalization.Setting != AdvisorLanguageSetting.Auto ||
+                ModLocalization.Current != AdvisorLanguage.Russian ||
+                ModLocalization.ApiLanguage != "rus")
+                throw new InvalidOperationException("Switching back to Auto setting failed.");
+        }
+        finally { ModLocalization.Set(previousSetting); }
+    }
+
+    private static void ChineseDictionaryAndWordBoundariesAreValid()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (ru, en, zh) in ModLocalization.Translations)
+        {
+            if (string.IsNullOrWhiteSpace(ru) || string.IsNullOrWhiteSpace(en) || string.IsNullOrWhiteSpace(zh))
+                throw new InvalidOperationException("Localization entry has empty text: " + ru);
+            if (!seen.Add(ru))
+                throw new InvalidOperationException("Duplicate localization key: " + ru);
+            if (HasAnyCyrillic(en) || HasAnyCyrillic(zh))
+                throw new InvalidOperationException($"Translated entry contains Cyrillic: {ru} -> {en} / {zh}");
+        }
+
+        // Whole-word boundaries must hold for Chinese too ("до" must not touch "достаточно", "Ости" must not touch "потребности").
+        var boundary = ModLocalization.Translate("Недостаточно похожих ранов · потребности колоды · Локальный совет по реликвиям:", AdvisorLanguage.Chinese);
+        if (HasAnyCyrillic(boundary) || boundary.Contains("荆棘", StringComparison.Ordinal) || !HasCjk(boundary))
+            throw new InvalidOperationException("Chinese whole-word replacement failed: " + boundary);
+        if (ModLocalization.ReplaceWords("достаточно до 5", "до", "至") != "достаточно 至 5" ||
+            ModLocalization.ReplaceWords("Тип: Атака; архетип", "Тип", "类型") != "类型: Атака; архетип")
+            throw new InvalidOperationException("Chinese word boundary helper regressed.");
+
+        // Official Slay the Spire 2 Simplified Chinese terminology checks.
+        var terms = ModLocalization.Translate(
+            "Латоносец · Безмолвная · Дефект · Наследник · Призывающая · Талант · Заточки · Истощение · Хитрость · Гибель · Кузня · Клинок лорда · Звёзды · Игровая фигура: каждая сила тянет карту · " +
+            EventAdvisor.BridgeNote,
+            AdvisorLanguage.Chinese);
+        foreach (var expected in new[] { "铁甲战士", "静默猎手", "故障机器人", "储君", "亡灵契约师", "能力", "小刀", "消耗", "奇巧", "灾厄", "铸造", "君王之剑", "辉星", "滑脚木桥", "再撑一会", "棋子" })
+            if (!terms.Contains(expected, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Chinese terminology mismatch ({expected}): {terms}");
+        if (HasAnyCyrillic(terms))
+            throw new InvalidOperationException("Chinese terminology check left Cyrillic: " + terms);
+    }
+
+    private static void ChineseAdviceHasNoRussianFragments()
+    {
+        // 1. Card scoring, formula, breakdown, take/skip, action planner, shop plan.
+        var card = new CardDefinition("CH_CARD", "Frost Card", "defect", "Skill", 1, 0, 8, 1, 0, "uncommon", "Gain Block. Draw 1.", new HashSet<string>(), null);
+        var power = new CardDefinition("INFLAME", "Inflame", "ironclad", "Power", 1, 0, 0, 0, 0, "uncommon", "Gain 2 Strength.", new HashSet<string>(), null);
+        var starter = new CardDefinition("STRIKE_DEFECT", "Strike", "defect", "Attack", 1, 6, 0, 0, 0, "basic", "Deal 6 damage.", new HashSet<string>(), null);
+        var catalog = new Dictionary<string, CardDefinition>(StringComparer.OrdinalIgnoreCase)
+            { ["CH_CARD"] = card, ["INFLAME"] = power, ["STRIKE_DEFECT"] = starter };
+        var context = new RunContext("defect", Enumerable.Repeat("CH_CARD", 16).Concat(["STRIKE_DEFECT", "STRIKE_DEFECT"]).ToArray(),
+            ["MUMMIFIED_HAND", "RED_MASK"], 0, 3, 38, 30, 70, 150, null, 1.2m, 3, 15, 0, [])
+        {
+            Route = new RouteSnapshot("monster", [new RouteOption(["elite", "rest_site", "boss"])]),
+            Potions = ["HELD"],
+            PotionSlots = 2,
+            History = ["Added Frost Card"]
+        };
+        var metrics = new Dictionary<string, EntityMetric>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["CH_CARD"] = new("CH_CARD", "Frost Card", .5m, .55m, 1200, 62m, "B", 1.5m, 1200, 200),
+            ["INFLAME"] = new("INFLAME", "Inflame", .5m, .60m, 1500, 75m, "A", 4.2m, 1500, 300),
+            ["HELD"] = new("HELD", "Held Potion", null, 40m, 3000, Lift: .5m, LiftSamples: 3000, UseRate: .5m),
+        };
+        var assessment = DeckBuildScoring.Evaluate(context, ["CH_CARD", "INFLAME"], catalog, metrics);
+        var score = assessment.Offers[0];
+        var summary = AdviceSummaries.ForCards(assessment)!;
+        var cardRaw = string.Join("\n",
+            "BUILD ADVISOR · карты",
+            assessment.Summary,
+            ScoreExplanation.Formula(score),
+            ScoreExplanation.Breakdown(score),
+            score.TagText,
+            score.Impact,
+            summary.Verdict,
+            summary.Detail,
+            string.Join(" | ", summary.Chips),
+            AdviceSummaries.SkipExplanation(TakeSkipModel.Evaluate(assessment)),
+            DeckActionPlanner.Create(context, assessment, catalog),
+            LocalDeckAdvisor.Snapshot(context),
+            LocalDeckAdvisor.ForCards(context, ["CH_CARD"]),
+            ShopPlanBuilder.Create(context, [new ShopItem("CH_CARD", 50)], [new ShopItem("SOZU", 150)], catalog, metrics, metrics),
+            PotionAdvisor.Format(context, PotionAdvisor.Rate(context, [("HELD", 50)], metrics, null)),
+            CardRewardPatch.StatsVersionNote("v0.111.0"));
+        var cardZh = ModLocalization.Translate(cardRaw, AdvisorLanguage.Chinese);
+        if (HasAnyCyrillic(cardZh) || !HasCjk(cardZh) || !cardZh.Contains("基准分", StringComparison.Ordinal) ||
+            !cardZh.Contains("商店规划", StringComparison.Ordinal) || !cardZh.Contains("药水", StringComparison.Ordinal))
+            throw new InvalidOperationException("Chinese card/shop advice invalid: " + cardZh);
+
+        // 2. Events, Ancient relics, Slippery Bridge, Event card selection.
+        var events = new Dictionary<string, EventOptionMetric>(StringComparer.OrdinalIgnoreCase)
+            { [EventMetricsClient.Key("EV", "A")] = new("EV", "A", 30m, 15m, 3.5m, 4000) };
+        var relics = new Dictionary<string, EntityMetric>(StringComparer.OrdinalIgnoreCase)
+            { ["SOZU"] = new("SOZU", "Sozu", null, 40m, 3000, CodexScore: 50m, Lift: 4.4m, LiftSamples: 3000) };
+        var bridgeState = new BridgeState(new BridgeCard("CH_CARD", false), 5, [new BridgeCard("STRIKE_DEFECT", false)]);
+        var bridgeAdvice = SlipperyBridgeAdvisor.Advise(context, bridgeState, catalog, metrics);
+        var eventRaw = string.Join("\n",
+            "BUILD ADVISOR · событие",
+            EventAdvisor.Format(EventAdvisor.Rate([
+                new("Option A", "EV", "A", null, false),
+                new("Take Sozu", "NEOW", "SOZU", "SOZU", false),
+                new("Die", "EV", "C", null, true)
+            ], events, relics, null, x => LocalDeckAdvisor.ForEvent(context, [x]).Split('\n').Last(), context)),
+            EventAdvisor.BridgeNote,
+            EventAdvisor.BridgeUnknown,
+            bridgeAdvice.OvercomeLine,
+            bridgeAdvice.HoldLine,
+            "BUILD ADVISOR · выбор в событии\nЦель: удаление. Выберите от 1 до 2 карт.\nВысокая оценка означает лучший выбор именно для этой цели.\nчем выше оценка, тем выгоднее удалить карту\nАвтовыбор на экранах событий отключён: мод не подтверждает выбор и не мешает выбрать несколько карт.");
+        var eventZh = ModLocalization.Translate(eventRaw, AdvisorLanguage.Chinese);
+        if (HasAnyCyrillic(eventZh) || !HasCjk(eventZh) || !eventZh.Contains("滑脚木桥", StringComparison.Ordinal) ||
+            !eventZh.Contains("事件分支", StringComparison.Ordinal))
+            throw new InvalidOperationException("Chinese event advice invalid: " + eventZh);
+
+        // 3. Campfire & Route & Relics & RunReview & Archetype & Team & UI labels.
+        var campfireMetrics = new Dictionary<string, CampfireMetric>(StringComparer.OrdinalIgnoreCase)
+            { ["HEAL"] = new("HEAL", "Rest", 35m, 45m, -2.1m, 500, 70m) };
+        var campfireContext = context with { Relics = ["DREAM_CATCHER", "TINY_MAILBOX", "STONE_HUMIDIFIER", "MINIATURE_TENT"] };
+        var campfireText = CampfireAdvisor.Advise(campfireContext, ["HEAL", "SMITH", "DIG", "LIFT", "COOK", "CLONE", "HATCH", "KINDLE", "MEND"],
+            24m, .2m, ("Bash", 8m), campfireMetrics, new(1, 2, 2, 1, .4m)).Text;
+        var graph = new RouteGraph(["A"], new Dictionary<string, RouteNode>
+        {
+            ["A"] = new("A", "monster", ["E", "R"]),
+            ["E"] = new("E", "elite", ["B"]),
+            ["R"] = new("R", "rest_site", ["B"]),
+            ["B"] = new("B", "boss", [])
+        });
+        var routePlan = RoutePlanner.Plan(context, graph, new RouteDamage(8m, 22m, 30m));
+        var relicRanked = RelicAdvisor.Rank(context with { AverageCost = 2.0m }, ["SOZU"], relics);
+        var diary = new List<PersonalDecision>
+        {
+            new(DateTimeOffset.UnixEpoch, "ironclad", 1, 6, ["A", "B"], "B", null, "S1", "A",
+                new Dictionary<string, decimal> { ["A"] = 4m, ["B"] = 1.5m })
+        };
+        var reviewText = RunReview.Build("S1", false, 15, diary, [new(DateTimeOffset.UnixEpoch, "ironclad", "S1", false, 15, 0)]);
+        var teamSummary = TeamAdvisor.Summary([TeamAdvisor.Profile(new TeammateDeck("ironclad", ["INFLAME"], 40, 80), catalog, 3, 40)]);
+        var archDirection = ArchetypeAdvisor.Choose(context, [
+            new ArchetypeCluster("FROST", "Frost", 78m, 10m, 52m, [new("CH_CARD", "Frost Card")], [new("SOZU", "Sozu")])
+        ], true);
+        var miscRaw = string.Join("\n",
+            "BUILD ADVISOR · костёр",
+            campfireText,
+            "BUILD ADVISOR · маршрут",
+            RoutePlanner.Format(context, routePlan),
+            "Костёр: отдых +24 HP (HP 26 → 50).",
+            "Костёр: HP 70 хватает — улучшение карты.",
+            "Ожидаемый урон 28 (среднее Spire Codex для этого акта) · HP 80 → 52 · 35% текущего HP.",
+            "Без боя.",
+            "BUILD ADVISOR · реликвии",
+            RelicAdvisor.Format(context, relicRanked),
+            "BUILD ADVISOR · итог",
+            reviewText,
+            teamSummary,
+            ArchetypeAdvisor.Format(archDirection, []),
+            "Совет · Искать карты · Анализ забега · Метки · Обновить · Автовыбор · Офлайн · Закрыть",
+            "Все типы · Атака · Навык · Талант · Любая редкость · Обычная · Необычная · Редкая · Любая метка",
+            "Сортировка: приоритет · Сортировка: польза колоде · Сортировка: надёжность · Сортировка: редкость",
+            "Выживаемость · Темп · Масштабирование · Стабильность · Экономика · Последние изменения · История изменений пока пуста.",
+            string.Join(" · ", BuildAdvisor.UI.UiStyles.All.Select(x => x.Name)));
+        var miscZh = ModLocalization.Translate(miscRaw, AdvisorLanguage.Chinese);
+        if (HasAnyCyrillic(miscZh) || !HasCjk(miscZh) || !miscZh.Contains("休息处", StringComparison.Ordinal) ||
+            !miscZh.Contains("微型帐篷", StringComparison.Ordinal) || !miscZh.Contains("通往 Boss 路线", StringComparison.Ordinal) ||
+            !miscZh.Contains("风格: 羊皮纸", StringComparison.Ordinal))
+            throw new InvalidOperationException("Chinese campfire/route/relic/ui advice invalid: " + miscZh);
+    }
+
+    private static void ChineseTagReferenceIsComplete()
+    {
+        foreach (var tag in CardSemanticTags.Reference)
+        {
+            var chinese = ModLocalization.Translate(tag.Category + " " + tag.Label + " " + tag.Description, AdvisorLanguage.Chinese);
+            if (HasAnyCyrillic(chinese) || !HasCjk(chinese))
+                throw new InvalidOperationException($"Chinese tag reference is incomplete ({tag.Key}): {chinese}");
+        }
+    }
+
+    private static void ChineseThemeAndHeightEstimation()
+    {
+        // Positive: CJK font fallback chain covers Windows/macOS/Linux without touching Godot runtime at static init.
+        var fallbacks = BuildAdvisor.UI.AdvisorTheme.CjkFallbackFontNames;
+        if (fallbacks.Length < 4 || fallbacks.Any(string.IsNullOrWhiteSpace) ||
+            !fallbacks.Contains("Microsoft YaHei", StringComparer.Ordinal) ||
+            !fallbacks.Contains("PingFang SC", StringComparer.Ordinal) ||
+            !fallbacks.Contains("Noto Sans CJK SC", StringComparer.Ordinal) ||
+            BuildAdvisor.UI.AdvisorTheme.FallbackWeightFor("PTSerif-Bold.ttf") != 700 ||
+            BuildAdvisor.UI.AdvisorTheme.FallbackWeightFor("PTSerif-Regular.ttf") != 400 ||
+            BuildAdvisor.UI.AdvisorTheme.FallbackWeightFor("Forum-Regular.ttf") != 400)
+            throw new InvalidOperationException("CJK font fallback metadata is incomplete.");
+
+        // Positive: long CJK paragraphs estimate significantly taller height than equal-length ASCII/Cyrillic.
+        var zh600 = new string('牌', 600);
+        var en600 = new string('A', 600);
+        var ru600 = new string('Я', 600);
+        var zhHeight = BuildAdvisor.UI.AdviceOverlay.HeightFor(zh600);
+        var enHeight = BuildAdvisor.UI.AdviceOverlay.HeightFor(en600);
+        var ruHeight = BuildAdvisor.UI.AdviceOverlay.HeightFor(ru600);
+        if (enHeight != 290f || ruHeight != 290f || zhHeight != 540f || zhHeight <= enHeight)
+            throw new InvalidOperationException($"HeightFor mismatch: zh={zhHeight}, en={enHeight}, ru={ruHeight}");
+
+        // Positive: multi-line CJK text with punctuation and full-width chars wraps cleanly.
+        var multiLineZh = string.Join('\n', Enumerable.Repeat(new string('牌', 40) + "，", 5));
+        if (BuildAdvisor.UI.AdviceOverlay.HeightFor(multiLineZh) != 40 + 10 * 25)
+            throw new InvalidOperationException("Multi-line CJK HeightFor did not wrap 40-char lines.");
+
+        // Negative: short strings and empty/null keep minimum height, and ASCII width stays 1:1.
+        if (BuildAdvisor.UI.AdviceOverlay.HeightFor(null) != 200f ||
+            BuildAdvisor.UI.AdviceOverlay.HeightFor("") != 200f ||
+            BuildAdvisor.UI.AdviceOverlay.HeightFor("Short English line") != 200f ||
+            BuildAdvisor.UI.AdviceOverlay.DisplayWidth("abc") != 3d ||
+            BuildAdvisor.UI.AdviceOverlay.DisplayWidth("中文。") != 6d)
+            throw new InvalidOperationException("HeightFor baseline or width accounting regressed.");
+    }
+
+    private static void ChineseCatalogMatchesArchetypes()
+    {
+        // Real rows from Spire Codex /api/cards?lang=zhs.
+        const string json = """
+[
+  {"id": "INFLAME", "name": "燃烧", "description": "获得2点[gold]力量[/gold]。", "type_key": "Power", "cost": 1, "color": "ironclad", "rarity_key": "Uncommon", "rarity": "罕见", "vars": {"StrengthPower": 2, "Strength": 2}, "powers_applied": [{"power": "力量", "power_key": "Strength", "amount": 2}]},
+  {"id": "FEEL_NO_PAIN", "name": "无惧疼痛", "description": "每当有一张牌被[gold]消耗[/gold]时，获得3点[gold]格挡[/gold]。", "type_key": "Power", "cost": 1, "color": "ironclad", "rarity_key": "Uncommon", "rarity": "罕见", "vars": {"Power": 3}},
+  {"id": "GLACIER", "name": "冰川", "description": "获得6点[gold]格挡[/gold]。\n[gold]生成[/gold]2个[gold]冰霜[/gold]充能球。", "type_key": "Skill", "cost": 2, "color": "defect", "rarity_key": "Uncommon", "rarity": "罕见", "vars": {"Block": 6}},
+  {"id": "BIG_BANG", "name": "大爆炸", "description": "抽1张牌。 获得[energy:1]。 获得[star:1]。 [gold]铸造[/gold]5。", "type_key": "Skill", "cost": 0, "color": "regent", "rarity_key": "Rare", "rarity": "稀有", "vars": {"Cards": 1, "Energy": 1, "Forge": 5, "Stars": 1}, "keywords_key": ["Exhaust"]},
+  {"id": "COUNTDOWN", "name": "倒数计时", "description": "在你的回合开始时，给予随机敌人6层[gold]灾厄[/gold]。", "type_key": "Power", "cost": 1, "color": "necrobinder", "rarity_key": "Uncommon", "rarity": "罕见", "vars": {"Countdown": 6, "CountdownPower": 6}, "powers_applied": [{"power_key": "Countdown"}]},
+  {"id": "OFFERING", "name": "献祭", "description": "失去6点生命。 获得[energy:2]。 抽3张牌。", "type_key": "Skill", "cost": 0, "color": "ironclad", "rarity_key": "Rare", "rarity": "稀有", "vars": {"Cards": 3, "Energy": 2, "HpLoss": 6}},
+  {"id": "BLADE_DANCE", "name": "刀刃之舞", "description": "添加3张[gold]小刀[/gold]到你的[gold]手牌[/gold]。", "type_key": "Skill", "cost": 1, "color": "silent", "rarity_key": "Common", "rarity": "普通", "vars": {"Cards": 3}, "keywords_key": ["Exhaust"]},
+  {"id": "ACROBATICS", "name": "杂技", "description": "抽3张牌。 丢弃1张牌。", "type_key": "Skill", "cost": 1, "color": "silent", "rarity_key": "Uncommon", "rarity": "罕见", "vars": {"Cards": 3}},
+  {"id": "NOXIOUS_FUMES", "name": "毒雾", "description": "在你的回合开始时，给予所有敌人2层[gold]中毒[/gold]。", "type_key": "Power", "cost": 1, "color": "silent", "rarity_key": "Uncommon", "rarity": "罕见", "vars": {"PoisonPerTurn": 2}},
+  {"id": "DEFRAGMENT", "name": "碎片整理", "description": "获得1点[gold]集中[/gold]。", "type_key": "Power", "cost": 1, "color": "defect", "rarity_key": "Rare", "rarity": "稀有", "vars": {"Focus": 1, "FocusPower": 1}},
+  {"id": "DEVOUR_LIFE", "name": "吞噬生命", "description": "每当你打出一张[gold]灵魂[/gold]时，[gold]召唤[/gold]1。", "type_key": "Power", "cost": 1, "color": "necrobinder", "rarity_key": "Rare", "rarity": "稀有"},
+  {"id": "BASH", "name": "痛击", "description": "造成8点伤害。 给予2层[gold]易伤[/gold]。", "type_key": "Attack", "cost": 2, "color": "ironclad", "rarity_key": "Basic", "rarity": "基础", "vars": {"Damage": 8, "Vulnerable": 2}},
+  {"id": "CAPTURE_SPIRIT", "name": "捕捉灵魂", "description": "敌人失去3点生命。 将3张[gold]灵魂[/gold]加入你的[gold]抽牌堆[/gold]。", "type_key": "Skill", "cost": 1, "color": "necrobinder", "rarity_key": "Uncommon", "rarity": "罕见"},
+  {"id": "SCRAPE", "name": "刮削", "description": "造成7点伤害。 抽4张牌。 丢弃抽到的牌中耗能不为0[energy:1]的牌。", "type_key": "Attack", "cost": 1, "color": "defect", "rarity_key": "Uncommon", "rarity": "罕见"},
+  {"id": "ARMAMENTS", "name": "武装", "description": "获得5点[gold]格挡[/gold]。 [gold]升级[/gold]你的[gold]手牌[/gold]中的1张牌。", "type_key": "Skill", "cost": 1, "color": "ironclad", "rarity_key": "Common", "rarity": "普通", "vars": {"Block": 5}}
+]
+""";
+        var catalog = CardCatalogClient.Parse(json);
+        CardDefinition Get(string id) => catalog[id];
+
+        // Positive: Chinese cards match their archetypes both with Signals and by Chinese description alone (Signals="").
+        var expected = new (string Id, string Archetype)[]
+        {
+            ("INFLAME", "Сила"), ("FEEL_NO_PAIN", "Истощение"), ("GLACIER", "Мороз"),
+            ("BIG_BANG", "Кузня"), ("BIG_BANG", "Звёзды"), ("COUNTDOWN", "Гибель"),
+            ("OFFERING", "Саморанение"), ("BLADE_DANCE", "Заточки"), ("ACROBATICS", "Сброс"),
+            ("NOXIOUS_FUMES", "Яд"), ("DEFRAGMENT", "Фокус"), ("DEVOUR_LIFE", "Души"),
+            ("DEVOUR_LIFE", "Призыв"), ("BASH", "Уязвимость")
+        };
+        foreach (var (id, archetype) in expected)
+        {
+            if (!DeckBuildScoring.CardMatchesArchetype(Get(id), archetype) ||
+                !DeckBuildScoring.CardMatchesArchetype(Get(id) with { Signals = "" }, archetype))
+                throw new InvalidOperationException($"{id} failed Chinese archetype match for {archetype}: {Get(id).Description}");
+        }
+
+        // Negative: unrelated Chinese descriptions and enemy HP loss / energy cost wording must not false-match.
+        if (DeckBuildScoring.CardMatchesArchetype(Get("ARMAMENTS") with { Signals = "" }, "Сила") ||
+            DeckBuildScoring.CardMatchesArchetype(Get("ARMAMENTS") with { Signals = "" }, "Истощение") ||
+            DeckBuildScoring.CardMatchesArchetype(Get("ARMAMENTS") with { Signals = "" }, "Саморанение") ||
+            DeckBuildScoring.CardMatchesArchetype(Get("CAPTURE_SPIRIT") with { Signals = "" }, "Саморанение") ||
+            DeckBuildScoring.CardMatchesArchetype(Get("SCRAPE") with { Signals = "" }, "Истощение"))
+            throw new InvalidOperationException("Chinese archetype matcher produced a false positive.");
+
+        // Positive + negative: Chinese rarity and curse taxonomy.
+        foreach (var (raw, expectedRarity) in new[] { ("普通", "Обычная"), ("罕见", "Необычная"), ("稀有", "Редкая"), ("基础", "Базовая"), ("特殊", "Особая") })
+        {
+            var card = Card("ZH_RARITY", "攻击", rarity: raw);
+            if (CardTaxonomy.RarityName(raw) != expectedRarity || !CardTaxonomy.MatchesRarity(card, raw) || !CardTaxonomy.MatchesRarity(card, expectedRarity))
+                throw new InvalidOperationException($"Chinese rarity mapping failed: {raw} -> {expectedRarity}");
+        }
+        if (CardTaxonomy.MatchesRarity(Card("ZH_RARITY", "攻击", rarity: "稀有"), "普通") ||
+            !CardTaxonomy.IsRemovableCurse(Card("ZH_CURSE", "诅咒")))
+            throw new InvalidOperationException("Chinese rarity negative check or curse classification failed.");
+
+        // Positive + negative: Chinese semantic tag detection without Signals.
+        var poisonCard = new CardDefinition("ZH_POISON", "带毒刺击", "silent", "攻击", 1, 6, 0, 0, 0, "普通", "造成6点伤害。 给予3层[gold]中毒[/gold]。", new HashSet<string>(), null);
+        var gritCard = new CardDefinition("ZH_GRIT", "坚毅", "ironclad", "技能", 1, 0, 7, 0, 0, "普通", "获得7点[gold]格挡[/gold]。 随机[gold]消耗[/gold]1张牌。", new HashSet<string>(), null);
+        var dummyCtx = new RunContext("silent", ["ZH_POISON"], [], 0, 1, 3, 60, 70, 99, null, 1m, 1, 0, 0, []);
+        var poisonTags = CardSemanticTags.Detect(poisonCard, dummyCtx, 80m, 5m, [], []);
+        var gritTags = CardSemanticTags.Detect(gritCard, dummyCtx, 75m, 5m, [], []);
+        if (!poisonTags.Contains("ATTACK") || !poisonTags.Contains("POISON") || !poisonTags.Contains("POISON_PRODUCER") ||
+            !gritTags.Contains("EXHAUST") || gritTags.Contains("EXHAUST_CONSUMER"))
+            throw new InvalidOperationException("Chinese semantic tags mismatch.");
+
+        // Positive + negative: Chinese LocalDeckAdvisor.EventHint matches official terms and ignores unrelated text.
+        var lowHpContext = new RunContext("ironclad", [], [], 0, 1, 5, 20, 80, 50, null, 1.8m, 0, 0, 0, []);
+        if (!LocalDeckAdvisor.EventHint("棱彩宝石：在每个回合开始时获得1点能量", lowHpContext).Contains("ВЫСОКИЙ ПРИОРИТЕТ", StringComparison.Ordinal) ||
+            !LocalDeckAdvisor.EventHint("获得100金币", lowHpContext).Contains("золото", StringComparison.OrdinalIgnoreCase) ||
+            !LocalDeckAdvisor.EventHint("获得1件随机遗物", lowHpContext).Contains("синергии", StringComparison.OrdinalIgnoreCase) ||
+            !LocalDeckAdvisor.EventHint("获得1张诅咒牌", lowHpContext).Contains("проклятие", StringComparison.OrdinalIgnoreCase) ||
+            !LocalDeckAdvisor.EventHint("回复20点生命", lowHpContext).Contains("HP", StringComparison.Ordinal) ||
+            !LocalDeckAdvisor.EventHint("浮木：重掷奖励", lowHpContext).Contains("повторный выбор награды", StringComparison.Ordinal) ||
+            !LocalDeckAdvisor.EventHint("古老牙齿：痛击变为破击", lowHpContext).Contains("Вмятина → Пролом", StringComparison.Ordinal) ||
+            !LocalDeckAdvisor.EventHint("造成10点伤害", lowHpContext).Contains("оцените немедленную цену", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Chinese EventHint check failed.");
+    }
+
     private static bool HasCyrillic(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, "[А-Яа-яЁё]");
+    private static bool HasAnyCyrillic(string text) => text.Any(ch => ch is >= '\u0400' and <= '\u04FF');
+    private static bool HasCjk(string text) => text.Any(ch => ch is >= '\u4E00' and <= '\u9FFF');
 
     private static CardDefinition Card(string id, string type, int cost = 1, int damage = 0, int block = 0, int draw = 0, int energy = 0, string rarity = "common") =>
         new(id, id, "test", type, cost, damage, block, draw, energy, rarity, "", new HashSet<string>(), null);
