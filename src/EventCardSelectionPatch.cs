@@ -253,19 +253,17 @@ internal static class EventCardAdvisor
         _ => "выбор карты из колоды"
     };
 
-    private static string ActionLabel(EventCardPurpose purpose)
+    internal static string ActionLabel(EventCardPurpose purpose) => ActionLabel(purpose, ModLocalization.Current);
+
+    internal static string ActionLabel(EventCardPurpose purpose, AdvisorLanguage language) => purpose switch
     {
-        var english = ModLocalization.Current == AdvisorLanguage.English;
-        return purpose switch
-        {
-            EventCardPurpose.Remove => english ? "REMOVE" : "УДАЛ.",
-            EventCardPurpose.Transform => english ? "CHANGE" : "ЗАМ.",
-            EventCardPurpose.Upgrade => english ? "UPGRADE" : "УЛУЧШ.",
-            EventCardPurpose.Enchant => english ? "ENCHANT" : "ЗАЧАР.",
-            EventCardPurpose.Generic => english ? "SELECT" : "ВЫБОР",
-            _ => ""
-        };
-    }
+        EventCardPurpose.Remove => ModLocalization.Select(language, "УДАЛ.", "REMOVE", "移除"),
+        EventCardPurpose.Transform => ModLocalization.Select(language, "ЗАМ.", "CHANGE", "变化"),
+        EventCardPurpose.Upgrade => ModLocalization.Select(language, "УЛУЧШ.", "UPGRADE", "升级"),
+        EventCardPurpose.Enchant => ModLocalization.Select(language, "ЗАЧАР.", "ENCHANT", "附魔"),
+        EventCardPurpose.Generic => ModLocalization.Select(language, "ВЫБОР", "SELECT", "选择"),
+        _ => ""
+    };
 
     private static bool Has(string text, params string[] tokens) => tokens.Any(text.Contains);
     private static bool InCombat()
