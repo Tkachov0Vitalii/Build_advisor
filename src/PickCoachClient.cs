@@ -32,7 +32,7 @@ internal sealed class PickCoachClient
         if (NetworkSettings.Offline) return null;
         var offered = offer.ToArray();
         var language = ModLocalization.ApiLanguage;
-        var key = language + "|" + context.Character + "|" + string.Join(',', context.Cards.OrderBy(x => x)) + "|" + string.Join(',', context.Relics.OrderBy(x => x)) + "|" + string.Join(',', offered.OrderBy(x => x));
+        var key = ModLocalization.Current + "|" + language + "|" + context.Character + "|" + string.Join(',', context.Cards.OrderBy(x => x)) + "|" + string.Join(',', context.Relics.OrderBy(x => x)) + "|" + string.Join(',', offered.OrderBy(x => x));
         lock (Gate)
         {
             if (Cache.TryGetValue(key, out var cached) && cached.Until > DateTimeOffset.UtcNow) return cached.Advice;
@@ -52,7 +52,7 @@ internal sealed class PickCoachClient
             return null;
         }
         var target = root.TryGetProperty("target", out var targetElement) ? targetElement : default;
-        var archetype = Text(target, "name") ?? (language == "eng" ? "mixed build" : "смешанный билд");
+        var archetype = Text(target, "name") ?? FallbackArchetypeName();
         var winRate = Number(target, "win_rate") / 100m;
         var offers = root.TryGetProperty("offers", out var rows) && rows.ValueKind == JsonValueKind.Array
             ? rows.EnumerateArray().Select(row => new CoachOffer(Text(row, "id") ?? "?", Text(row, "name") ?? Text(row, "id") ?? "?", Number(row, "coach_score"), Number(row, "winner_support"))).OrderByDescending(x => x.Score).ToArray()
@@ -62,6 +62,9 @@ internal sealed class PickCoachClient
         lock (Gate) Cache[key] = (DateTimeOffset.UtcNow.AddMinutes(10), result);
         return result;
     }
+    internal static string FallbackArchetypeName(AdvisorLanguage? language = null) =>
+        ModLocalization.Translate("смешанный билд", language ?? ModLocalization.Current);
+
     private static string? Text(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
     private static decimal Number(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var property) && property.TryGetDecimal(out var number) ? number : 0;
 }

@@ -17,6 +17,7 @@ internal static class BuildAdvisorRegression
         {
             RarityFormatsAreStable();
             LocalizationIsBilingual();
+            LanguageSelectionAndTrilingualFallbacks();
             EnglishAdviceHasNoRussianFragments();
             EventAdviceIsBilingual();
             EnglishTagReferenceIsComplete();
@@ -1737,7 +1738,122 @@ internal static class BuildAdvisorRegression
         if (HasCyrillic(english)) throw new InvalidOperationException("Relic synergy text is not translated: " + english);
     }
 
+    private static void LanguageSelectionAndTrilingualFallbacks()
+    {
+        // Positive: game language takes precedence over UI culture; unsupported/missing game language falls back to UI culture, then English.
+        if (ModLocalization.DetectLanguage("zhs", "en-US") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage("zht", "ru-RU") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage("zh", "en-US") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage("rus", "zh-CN") != AdvisorLanguage.Russian ||
+            ModLocalization.DetectLanguage("ru", "zh-CN") != AdvisorLanguage.Russian ||
+            ModLocalization.DetectLanguage("eng", "zh-CN") != AdvisorLanguage.English ||
+            ModLocalization.DetectLanguage("en", "zh-CN") != AdvisorLanguage.English ||
+            ModLocalization.DetectLanguage("fra", "zh-CN") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage(null, "zh-Hans") != AdvisorLanguage.Chinese ||
+            ModLocalization.DetectLanguage("", "ru-RU") != AdvisorLanguage.Russian ||
+            ModLocalization.DetectLanguage("jpn", "ja-JP") != AdvisorLanguage.English ||
+            ModLocalization.DetectLanguage(null, null) != AdvisorLanguage.English)
+            throw new InvalidOperationException("Auto language detection priority or fallback is wrong.");
+
+        // Positive: valid settings.json values override auto-detection, "auto" delegates to DetectLanguage, and SettingsCode matches expected values.
+        if (ModLocalization.ResolveLanguage("{\"Language\":\"auto\"}", "zhs", "en-US") != AdvisorLanguage.Chinese ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"auto\"}", "rus", "zh-CN") != AdvisorLanguage.Russian ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"auto\"}", null, "en-US") != AdvisorLanguage.English ||
+            ModLocalization.ResolveLanguageSetting("{\"Language\":\"auto\"}") != AdvisorLanguageSetting.Auto ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"zh\"}", "eng", "en-US") != AdvisorLanguage.Chinese ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"zh-cn\"}", "rus", "ru-RU") != AdvisorLanguage.Chinese ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"en\"}", "rus", "ru-RU") != AdvisorLanguage.English ||
+            ModLocalization.ResolveLanguage("{\"Language\":\"ru\"}", "zhs", "zh-CN") != AdvisorLanguage.Russian ||
+            ModLocalization.SettingsCode(AdvisorLanguageSetting.Auto) != "auto" ||
+            ModLocalization.SettingsCode(AdvisorLanguageSetting.Russian) != "ru" ||
+            ModLocalization.SettingsCode(AdvisorLanguageSetting.English) != "en" ||
+            ModLocalization.SettingsCode(AdvisorLanguageSetting.Chinese) != "zh" ||
+            ModLocalization.SettingsCode(AdvisorLanguage.Russian) != "ru" ||
+            ModLocalization.SettingsCode(AdvisorLanguage.English) != "en" ||
+            ModLocalization.SettingsCode(AdvisorLanguage.Chinese) != "zh")
+            throw new InvalidOperationException("Language settings JSON resolution or serialization code is wrong.");
+
+        // Negative: invalid, empty, or malformed settings.json falls back cleanly to Auto + DetectLanguage.
+        foreach (var badJson in new string?[] { null, "", "   ", "{}", "{\"Language\":\"\"}", "{\"Language\":\"fr\"}", "{invalid" })
+        {
+            if (ModLocalization.TryParseSettingsJson(badJson, out _))
+                throw new InvalidOperationException("Invalid settings JSON must not parse as a valid language: " + badJson);
+            if (ModLocalization.ResolveLanguageSetting(badJson) != AdvisorLanguageSetting.Auto ||
+                ModLocalization.ResolveLanguage(badJson, null, "zh-CN") != AdvisorLanguage.Chinese ||
+                ModLocalization.ResolveLanguage(badJson, null, "fr-FR") != AdvisorLanguage.English)
+                throw new InvalidOperationException("Invalid settings JSON fallback failed for: " + badJson);
+        }
+
+        // Positive + negative: UI chooser index round-trips Auto + all three languages and defaults unknown indices to Auto.
+        if (BuildAdvisor.UI.AdviceOverlay.LanguageChooserIndex(AdvisorLanguageSetting.Auto) != 0 ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageChooserIndex(AdvisorLanguageSetting.Russian) != 1 ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageChooserIndex(AdvisorLanguageSetting.English) != 2 ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageChooserIndex(AdvisorLanguageSetting.Chinese) != 3 ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(0) != AdvisorLanguageSetting.Auto ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(1) != AdvisorLanguageSetting.Russian ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(2) != AdvisorLanguageSetting.English ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(3) != AdvisorLanguageSetting.Chinese ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(-1) != AdvisorLanguageSetting.Auto ||
+            BuildAdvisor.UI.AdviceOverlay.LanguageFromChooserIndex(99) != AdvisorLanguageSetting.Auto ||
+            BuildAdvisor.UI.AdviceOverlay.AutoLanguageItemText(AdvisorLanguage.Russian) != "Авто (Русский)" ||
+            BuildAdvisor.UI.AdviceOverlay.AutoLanguageItemText(AdvisorLanguage.English) != "Auto (English)" ||
+            BuildAdvisor.UI.AdviceOverlay.AutoLanguageItemText(AdvisorLanguage.Chinese) != "自动 (简体中文)")
+            throw new InvalidOperationException("Language chooser index mapping or Auto label is wrong.");
+
+        // Positive: Chinese mode safely falls back to English in PR 1 until the Chinese dictionary lands in PR 2.
+        var chineseFallback = ModLocalization.Translate("Оценка вариантов · Архетип: Мороз · смешанный билд", AdvisorLanguage.Chinese);
+        if (HasAnyCyrillic(chineseFallback) || !chineseFallback.Contains("mixed build", StringComparison.Ordinal))
+            throw new InvalidOperationException("Chinese fallback translation failed: " + chineseFallback);
+
+        // Positive: initial setting in regression starts at Auto, and switching modes updates Setting, Current, ApiLanguage, ActionLabel, and PickCoach fallback.
+        var previousSetting = ModLocalization.Setting;
+        try
+        {
+            if (previousSetting != AdvisorLanguageSetting.Auto)
+                throw new InvalidOperationException("Initial regression language setting should be Auto.");
+
+            ModLocalization.Set(AdvisorLanguage.Russian);
+            if (ModLocalization.Setting != AdvisorLanguageSetting.Russian ||
+                ModLocalization.ApiLanguage != "rus" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Remove) != "УДАЛ." ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Upgrade) != "УЛУЧШ." ||
+                PickCoachClient.FallbackArchetypeName() != "смешанный билд")
+                throw new InvalidOperationException("Russian trilingual dispatch failed.");
+
+            ModLocalization.Set(AdvisorLanguage.English);
+            if (ModLocalization.Setting != AdvisorLanguageSetting.English ||
+                ModLocalization.ApiLanguage != "eng" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Remove) != "REMOVE" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Transform) != "CHANGE" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Upgrade) != "UPGRADE" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Enchant) != "ENCHANT" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Generic) != "SELECT" ||
+                PickCoachClient.FallbackArchetypeName() != "mixed build")
+                throw new InvalidOperationException("English trilingual dispatch failed.");
+
+            ModLocalization.Set(AdvisorLanguage.Chinese);
+            if (ModLocalization.Setting != AdvisorLanguageSetting.Chinese ||
+                ModLocalization.ApiLanguage != "eng" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Remove) != "移除" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Transform) != "变化" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Upgrade) != "升级" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Enchant) != "附魔" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Generic) != "选择" ||
+                EventCardAdvisor.ActionLabel(EventCardPurpose.Gain) != "" ||
+                PickCoachClient.FallbackArchetypeName() != "mixed build")
+                throw new InvalidOperationException("Chinese trilingual dispatch failed.");
+
+            ModLocalization.Set(AdvisorLanguageSetting.Auto);
+            if (ModLocalization.Setting != AdvisorLanguageSetting.Auto ||
+                ModLocalization.Current != AdvisorLanguage.Russian ||
+                ModLocalization.ApiLanguage != "rus")
+                throw new InvalidOperationException("Switching back to Auto setting failed.");
+        }
+        finally { ModLocalization.Set(previousSetting); }
+    }
+
     private static bool HasCyrillic(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, "[А-Яа-яЁё]");
+    private static bool HasAnyCyrillic(string text) => text.Any(ch => ch is >= '\u0400' and <= '\u04FF');
 
     private static CardDefinition Card(string id, string type, int cost = 1, int damage = 0, int block = 0, int draw = 0, int energy = 0, string rarity = "common") =>
         new(id, id, "test", type, cost, damage, block, draw, energy, rarity, "", new HashSet<string>(), null);

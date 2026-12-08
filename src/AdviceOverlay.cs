@@ -177,13 +177,16 @@ public static class AdviceOverlay
         offline.Toggled += enabled => { NetworkSettings.Offline = enabled; RefreshAdvice(host); };
         var language = new OptionButton
         {
-            Name = LanguageChooserName, CustomMinimumSize = new Vector2(120, 38)
+            Name = LanguageChooserName, CustomMinimumSize = new Vector2(150, 38)
         };
-        language.AddItem("Русский"); language.AddItem("English");
-        language.Select(ModLocalization.Current == AdvisorLanguage.English ? 1 : 0);
+        language.AddItem(AutoLanguageItemText(ModLocalization.Current));
+        language.AddItem("Русский");
+        language.AddItem("English");
+        language.AddItem("简体中文");
+        language.Select(LanguageChooserIndex(ModLocalization.Setting));
         language.ItemSelected += index =>
         {
-            ModLocalization.Set(index == 1 ? AdvisorLanguage.English : AdvisorLanguage.Russian);
+            ModLocalization.Set(LanguageFromChooserIndex(index));
             Relocalize(host);
         };
         // 7.3: interface style (the standard parchment and one per character); the choice persists.
@@ -1317,6 +1320,14 @@ public static class AdviceOverlay
         var offline = Find<CheckButton>(host, OfflineName);
         if (offline is not null) { offline.Text = L("Офлайн"); offline.TooltipText = L(OfflineTooltip); }
         var close = Find<Button>(host, CloseName); if (close is not null) close.TooltipText = L("Закрыть");
+        var chooser = Find<OptionButton>(host, ArchetypeChooserName);
+        if (chooser is not null) chooser.TooltipText = L("Направление колоды: вручную или автоматически");
+        var language = Find<OptionButton>(host, LanguageChooserName);
+        if (language is not null)
+        {
+            if (language.ItemCount > 0) language.SetItemText(0, AutoLanguageItemText(ModLocalization.Current));
+            language.Select(LanguageChooserIndex(ModLocalization.Setting));
+        }
         var style = Find<OptionButton>(host, StyleChooserName);
         if (style is not null) for (var i = 0; i < UiStyles.All.Count && i < style.ItemCount; i++) style.SetItemText(i, L(UiStyles.All[i].Name));
         searchRefresh = null;
@@ -1325,10 +1336,37 @@ public static class AdviceOverlay
         var context = RunContextReader.TryRead();
         SyncArchetypeChooser(host, context);
         UpdateLive(host);
+        var runPanel = Find<Control>(host, RunName);
+        if (runPanel?.Visible == true) UpdateRunReport(host);
         var searchPanel = Find<Control>(host, SearchName);
         if (searchPanel?.Visible == true) _ = LoadSearchFromTabAsync(host);
         currentRefresh?.Invoke();
     }
+
+    internal static int LanguageChooserIndex(AdvisorLanguageSetting setting) => setting switch
+    {
+        AdvisorLanguageSetting.Auto => 0,
+        AdvisorLanguageSetting.Russian => 1,
+        AdvisorLanguageSetting.English => 2,
+        AdvisorLanguageSetting.Chinese => 3,
+        _ => 0
+    };
+
+    internal static AdvisorLanguageSetting LanguageFromChooserIndex(long index) => index switch
+    {
+        0 => AdvisorLanguageSetting.Auto,
+        1 => AdvisorLanguageSetting.Russian,
+        2 => AdvisorLanguageSetting.English,
+        3 => AdvisorLanguageSetting.Chinese,
+        _ => AdvisorLanguageSetting.Auto
+    };
+
+    internal static string AutoLanguageItemText(AdvisorLanguage resolved) => resolved switch
+    {
+        AdvisorLanguage.Russian => "Авто (Русский)",
+        AdvisorLanguage.Chinese => "自动 (简体中文)",
+        _ => "Auto (English)"
+    };
     // L2: F8 shows and hides the panel. The game itself binds F1-F7, F9, F10 (NInputManager)
     // and F11 (developer console), and F12 is Steam's screenshot key.
     internal const Key PanelHotkey = Key.F8;
@@ -1344,6 +1382,7 @@ public static class AdviceOverlay
     private static void StartLiveUpdates(Node host)
     {
         var hotkeyDown = false;
+        var lastLanguage = ModLocalization.Current;
         ulong nextUpdate = 0;
         FrameTicker.Add(() =>
         {
@@ -1355,7 +1394,16 @@ public static class AdviceOverlay
             hotkeyDown = down;
             if (Time.GetTicksMsec() < nextUpdate) return true;
             nextUpdate = Time.GetTicksMsec() + 1000;
-            UpdateLive(host);
+            var currentLanguage = ModLocalization.Current;
+            if (currentLanguage != lastLanguage)
+            {
+                lastLanguage = currentLanguage;
+                Relocalize(host);
+            }
+            else
+            {
+                UpdateLive(host);
+            }
             return true;
         });
     }

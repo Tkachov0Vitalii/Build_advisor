@@ -1,9 +1,12 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Godot;
 
 namespace BuildAdvisor;
 
-internal enum AdvisorLanguage { Russian, English }
+internal enum AdvisorLanguage { Russian, English, Chinese }
+internal enum AdvisorLanguageSetting { Auto, Russian, English, Chinese }
 
 internal static class ModPaths
 {
@@ -23,10 +26,75 @@ internal static class ModLocalization
 {
     private sealed record Settings(string Language);
     private static readonly string SettingsPath = ModPaths.UserData("settings.json");
-    private static AdvisorLanguage current = Load();
+    private static AdvisorLanguageSetting? selectedSetting;
+    private static bool settingsChecked;
+    private static AdvisorLanguageSetting regressionSetting = AdvisorLanguageSetting.Auto;
+    private static string? lastAutoGameLang;
+    private static string? lastAutoUiCulture;
+    private static AdvisorLanguage? lastAutoResolved;
 
-    public static AdvisorLanguage Current => current;
-    public static string ApiLanguage => current == AdvisorLanguage.English ? "eng" : "rus";
+    public static AdvisorLanguageSetting Setting
+    {
+        get
+        {
+            if (BuildAdvisor.Integration.BuildAdvisorRegression.IsRunning)
+                return regressionSetting;
+            if (selectedSetting is { } cached) return cached;
+            if (!settingsChecked)
+            {
+                settingsChecked = true;
+                if (TryLoadPersisted(out var persisted))
+                {
+                    selectedSetting = persisted;
+                    return persisted;
+                }
+            }
+            selectedSetting = AdvisorLanguageSetting.Auto;
+            return AdvisorLanguageSetting.Auto;
+        }
+    }
+
+    public static AdvisorLanguage Current
+    {
+        get
+        {
+            if (BuildAdvisor.Integration.BuildAdvisorRegression.IsRunning)
+            {
+                return regressionSetting switch
+                {
+                    AdvisorLanguageSetting.Russian => AdvisorLanguage.Russian,
+                    AdvisorLanguageSetting.English => AdvisorLanguage.English,
+                    AdvisorLanguageSetting.Chinese => AdvisorLanguage.Chinese,
+                    _ => AdvisorLanguage.Russian
+                };
+            }
+            regressionSetting = AdvisorLanguageSetting.Auto;
+            var setting = Setting;
+            if (setting != AdvisorLanguageSetting.Auto)
+            {
+                return setting switch
+                {
+                    AdvisorLanguageSetting.Russian => AdvisorLanguage.Russian,
+                    AdvisorLanguageSetting.Chinese => AdvisorLanguage.Chinese,
+                    _ => AdvisorLanguage.English
+                };
+            }
+            var gameLang = ReadGameLanguage();
+            var uiCulture = CultureInfo.CurrentUICulture.Name;
+            if (lastAutoResolved is { } resolvedCache &&
+                string.Equals(gameLang, lastAutoGameLang, StringComparison.Ordinal) &&
+                string.Equals(uiCulture, lastAutoUiCulture, StringComparison.Ordinal))
+                return resolvedCache;
+            var resolved = DetectLanguage(gameLang, uiCulture);
+            lastAutoGameLang = gameLang;
+            lastAutoUiCulture = uiCulture;
+            lastAutoResolved = resolved;
+            return resolved;
+        }
+    }
+
+    // Chinese catalogue/matching support is added in PR 3; keep requesting English metrics until then.
+    public static string ApiLanguage => Current == AdvisorLanguage.Russian ? "rus" : "eng";
     public static event Action? Changed;
 
     // Longer phrases are replaced first so a short word cannot damage a complete translation.
@@ -760,7 +828,15 @@ internal static class ModLocalization
         ,("Автоматически делает то, что советует панель: берёт рекомендованную карту или пропускает награду, в магазине покупает оптимальную корзину из плана.", "Does what the panel advises: takes the recommended card or skips the reward; in the shop buys the plan's optimal basket.")
     ];
 
-    public static string Text(string? value) => Translate(value, current);
+    public static string Text(string? value) => Translate(value, Current);
+
+    internal static string Select(AdvisorLanguage language, string russian, string english, string chinese) => language switch
+    {
+        AdvisorLanguage.Russian => russian,
+        AdvisorLanguage.English => english,
+        AdvisorLanguage.Chinese => chinese,
+        _ => english
+    };
 
     internal static string Translate(string? value, AdvisorLanguage language)
     {
@@ -802,29 +878,168 @@ internal static class ModLocalization
     private static (string Ru, string En)[]? EnglishByLength;
     private static bool IsCyrillic(char ch) => ch is >= '\u0400' and <= '\u04FF';
 
-    public static void Set(AdvisorLanguage language)
+    public static void Set(AdvisorLanguage language) => Set(language switch
     {
-        if (current == language) return;
-        current = language;
+        AdvisorLanguage.Russian => AdvisorLanguageSetting.Russian,
+        AdvisorLanguage.Chinese => AdvisorLanguageSetting.Chinese,
+        _ => AdvisorLanguageSetting.English
+    });
+
+    public static void Set(AdvisorLanguageSetting setting)
+    {
+        if (BuildAdvisor.Integration.BuildAdvisorRegression.IsRunning)
+        {
+            var previousSetting = regressionSetting;
+            var previousEffective = Current;
+            regressionSetting = setting;
+            if (previousSetting != setting || previousEffective != Current) Changed?.Invoke();
+            return;
+        }
+        var currentSetting = Setting;
+        var previous = Current;
+        if (selectedSetting == setting && currentSetting == setting) return;
+        selectedSetting = setting;
+        settingsChecked = true;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
             var temporary = SettingsPath + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(new Settings(language == AdvisorLanguage.English ? "en" : "ru")));
+            File.WriteAllText(temporary, JsonSerializer.Serialize(new Settings(SettingsCode(setting))));
             File.Move(temporary, SettingsPath, true);
         }
         catch (Exception error) { GD.PrintErr("Build Advisor language settings: " + error.Message); }
-        Changed?.Invoke();
+        if (currentSetting != setting || previous != Current) Changed?.Invoke();
     }
 
-    private static AdvisorLanguage Load()
+    internal static string SettingsCode(AdvisorLanguage language) => language switch
+    {
+        AdvisorLanguage.Russian => "ru",
+        AdvisorLanguage.English => "en",
+        AdvisorLanguage.Chinese => "zh",
+        _ => "en"
+    };
+
+    internal static string SettingsCode(AdvisorLanguageSetting setting) => setting switch
+    {
+        AdvisorLanguageSetting.Auto => "auto",
+        AdvisorLanguageSetting.Russian => "ru",
+        AdvisorLanguageSetting.English => "en",
+        AdvisorLanguageSetting.Chinese => "zh",
+        _ => "auto"
+    };
+
+    internal static AdvisorLanguage DetectLanguage(string? gameLang, string? uiCulture)
+    {
+        if (TryMatchLanguageCode(gameLang, out var fromGame)) return fromGame;
+        if (TryMatchLanguageCode(uiCulture, out var fromUi)) return fromUi;
+        return AdvisorLanguage.English;
+    }
+
+    internal static bool TryParseSettingsJson(string? json, out AdvisorLanguageSetting setting)
+    {
+        setting = AdvisorLanguageSetting.Auto;
+        if (string.IsNullOrWhiteSpace(json)) return false;
+        try
+        {
+            var settings = JsonSerializer.Deserialize<Settings>(json);
+            var normalized = settings?.Language?.Trim();
+            if (string.Equals(normalized, "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                setting = AdvisorLanguageSetting.Auto;
+                return true;
+            }
+            if (!TryMatchLanguageCode(normalized, out var language)) return false;
+            setting = language switch
+            {
+                AdvisorLanguage.Russian => AdvisorLanguageSetting.Russian,
+                AdvisorLanguage.Chinese => AdvisorLanguageSetting.Chinese,
+                _ => AdvisorLanguageSetting.English
+            };
+            return true;
+        }
+        catch { return false; }
+    }
+
+    internal static AdvisorLanguageSetting ResolveLanguageSetting(string? settingsJson) =>
+        TryParseSettingsJson(settingsJson, out var persisted) ? persisted : AdvisorLanguageSetting.Auto;
+
+    internal static AdvisorLanguage ResolveLanguage(string? settingsJson, string? gameLang, string? uiCulture) =>
+        ResolveLanguageSetting(settingsJson) switch
+        {
+            AdvisorLanguageSetting.Russian => AdvisorLanguage.Russian,
+            AdvisorLanguageSetting.English => AdvisorLanguage.English,
+            AdvisorLanguageSetting.Chinese => AdvisorLanguage.Chinese,
+            _ => DetectLanguage(gameLang, uiCulture)
+        };
+
+    internal static bool TryMatchLanguageCode(string? code, out AdvisorLanguage language)
+    {
+        var normalized = code?.Trim();
+        if (string.IsNullOrEmpty(normalized))
+        {
+            language = default;
+            return false;
+        }
+        if (MatchesPrefix(normalized, "ru", "rus"))
+        {
+            language = AdvisorLanguage.Russian;
+            return true;
+        }
+        if (MatchesPrefix(normalized, "zh", "zhs", "zht", "zho", "chi"))
+        {
+            language = AdvisorLanguage.Chinese;
+            return true;
+        }
+        if (MatchesPrefix(normalized, "en", "eng"))
+        {
+            language = AdvisorLanguage.English;
+            return true;
+        }
+        language = default;
+        return false;
+    }
+
+    private static bool MatchesPrefix(string value, string twoLetter, params string[] aliases)
+    {
+        if (string.Equals(value, twoLetter, StringComparison.OrdinalIgnoreCase)) return true;
+        foreach (var alias in aliases)
+            if (string.Equals(value, alias, StringComparison.OrdinalIgnoreCase)) return true;
+        return value.StartsWith(twoLetter + "-", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith(twoLetter + "_", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryLoadPersisted(out AdvisorLanguageSetting setting)
+    {
+        setting = AdvisorLanguageSetting.Auto;
+        try
+        {
+            if (!File.Exists(SettingsPath)) return false;
+            return TryParseSettingsJson(File.ReadAllText(SettingsPath), out setting);
+        }
+        catch { return false; }
+    }
+
+    private static string? ReadGameLanguage()
+    {
+        if (BuildAdvisor.Integration.BuildAdvisorRegression.IsRunning) return null;
+        return ReadGameLanguageCore();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string? ReadGameLanguageCore()
     {
         try
         {
-            if (!File.Exists(SettingsPath)) return AdvisorLanguage.Russian;
-            var settings = JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath));
-            return string.Equals(settings?.Language, "en", StringComparison.OrdinalIgnoreCase) ? AdvisorLanguage.English : AdvisorLanguage.Russian;
+            var language = MegaCrit.Sts2.Core.Localization.LocManager.Instance?.Language;
+            if (!string.IsNullOrWhiteSpace(language)) return language;
         }
-        catch { return AdvisorLanguage.Russian; }
+        catch { }
+        try
+        {
+            var saved = MegaCrit.Sts2.Core.Saves.SaveManager.Instance?.SettingsSave?.Language;
+            if (!string.IsNullOrWhiteSpace(saved)) return saved;
+        }
+        catch { }
+        return null;
     }
 }
